@@ -1,0 +1,658 @@
+import { useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Award,
+  CheckCircle2,
+  Gift,
+  IndianRupee,
+  MapPin,
+  Package,
+  Sparkles,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { TIER_META, TIER_ORDER } from '../engine/tierMeta';
+import { formatINR, formatINRCompact, formatPct, formatQty } from '../lib/formatters';
+import type { PartyRecord, Tier } from '../types';
+import { ProgressBar } from './TierBadge';
+
+interface OverviewDashboardProps {
+  parties: PartyRecord[];
+  onSelectTierFilter: (tier: Tier) => void;
+  onSelectParty: (party: PartyRecord) => void;
+}
+
+export function OverviewDashboard({
+  parties,
+  onSelectTierFilter,
+  onSelectParty,
+}: OverviewDashboardProps) {
+  const [drillState, setDrillState] = useState<string | null>(null);
+
+  const stats = useMemo(() => {
+    const tierCounts: Record<Tier, number> = {
+      NONE: 0,
+      STANDARD: 0,
+      STANDARD_DMT: 0,
+      ALT: 0,
+      ALT_DMT: 0,
+    };
+
+    let committedGiftValue = 0;
+    let itemGiftEligibleCount = 0;
+    let totalSale = 0;
+    let totalStdTarget = 0;
+    let totalDmtSold = 0;
+    let totalDmtTarget = 0;
+
+    for (const p of parties) {
+      tierCounts[p.eligibility.tier] += 1;
+
+      if (p.eligibility.tier !== 'NONE') {
+        if (p.eligibility.giftValue !== null) {
+          committedGiftValue += p.eligibility.giftValue;
+        } else if (p.eligibility.giftLabel) {
+          itemGiftEligibleCount += 1;
+        }
+      }
+
+      if (p.saleSoFar !== null) totalSale += p.saleSoFar;
+      if (p.standardTarget !== null) totalStdTarget += p.standardTarget;
+      if (p.dmtSoldQty !== null) totalDmtSold += p.dmtSoldQty;
+      if (p.dmtTargetQty !== null) totalDmtTarget += p.dmtTargetQty;
+    }
+
+    const totalParties = parties.length;
+    const eligibleCount = totalParties - tierCounts.NONE;
+    const saleAchievementPct = totalStdTarget > 0 ? (totalSale / totalStdTarget) * 100 : null;
+    const dmtAchievementPct = totalDmtTarget > 0 ? (totalDmtSold / totalDmtTarget) * 100 : null;
+
+    return {
+      totalParties,
+      eligibleCount,
+      tierCounts,
+      committedGiftValue,
+      itemGiftEligibleCount,
+      totalSale,
+      totalStdTarget,
+      saleAchievementPct,
+      totalDmtSold,
+      totalDmtTarget,
+      dmtAchievementPct,
+    };
+  }, [parties]);
+
+  const funnelData = useMemo(() => {
+    const total = Math.max(1, parties.length);
+    return TIER_ORDER.map((tier) => ({
+      tier,
+      name: TIER_META[tier].title,
+      shortName: TIER_META[tier].shortLabel,
+      count: stats.tierCounts[tier],
+      pct: (stats.tierCounts[tier] / total) * 100,
+      color: TIER_META[tier].chartColor,
+    }));
+  }, [parties.length, stats.tierCounts]);
+
+  const donutData = useMemo(() => {
+    return funnelData.filter((d) => d.count > 0);
+  }, [funnelData]);
+
+  const stateList = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of parties) {
+      if (p.state && p.state !== '—') set.add(p.state);
+    }
+    return Array.from(set).sort();
+  }, [parties]);
+
+  const geoChartData = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; giftValue: number; eligibleCount: number; itemCount: number }
+    >();
+
+    for (const p of parties) {
+      if (p.eligibility.tier === 'NONE') continue;
+      if (drillState && p.state !== drillState) continue;
+
+      const key = drillState ? p.city || '—' : p.state || '—';
+      const entry = map.get(key) ?? {
+        name: key,
+        giftValue: 0,
+        eligibleCount: 0,
+        itemCount: 0,
+      };
+      entry.eligibleCount += 1;
+      if (p.eligibility.giftValue !== null) {
+        entry.giftValue += p.eligibility.giftValue;
+      } else if (p.eligibility.giftLabel) {
+        entry.itemCount += 1;
+      }
+      map.set(key, entry);
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => b.giftValue - a.giftValue || b.eligibleCount - a.eligibleCount)
+      .slice(0, 12);
+  }, [parties, drillState]);
+
+  const closestToUnlock = useMemo(() => {
+    return parties
+      .filter((p) => {
+        const nu = p.eligibility.nextUnlock;
+        return (
+          nu.nextTier !== null &&
+          nu.progressToNextPct !== null &&
+          nu.progressToNextPct > 0 &&
+          nu.progressToNextPct < 100
+        );
+      })
+      .sort((a, b) => {
+        const pctDiff =
+          (b.eligibility.nextUnlock.progressToNextPct ?? 0) -
+          (a.eligibility.nextUnlock.progressToNextPct ?? 0);
+        if (Math.abs(pctDiff) > 0.01) return pctDiff;
+        const aGap =
+          (a.eligibility.nextUnlock.saleRemaining ?? 0) +
+          (a.eligibility.nextUnlock.dmtRemaining ?? 0);
+        const bGap =
+          (b.eligibility.nextUnlock.saleRemaining ?? 0) +
+          (b.eligibility.nextUnlock.dmtRemaining ?? 0);
+        return aGap - bGap;
+      })
+      .slice(0, 8);
+  }, [parties]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22 }}
+      className="space-y-6"
+    >
+      {/* Top 4 Headline KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Total Parties
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <Users className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2.5">
+            <span className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
+              {formatQty(stats.totalParties)}
+            </span>
+            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              {formatQty(stats.eligibleCount)} eligible (
+              {stats.totalParties > 0
+                ? formatPct((stats.eligibleCount / stats.totalParties) * 100)
+                : '0%'}
+              )
+            </span>
+          </div>
+          <div className="mt-3">
+            <ProgressBar
+              pct={
+                stats.totalParties > 0 ? (stats.eligibleCount / stats.totalParties) * 100 : 0
+              }
+              colorClass="bg-emerald-500"
+            />
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Committed Gift Value
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400">
+              <Gift className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span
+              className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white"
+              title={formatINR(stats.committedGiftValue)}
+            >
+              {formatINRCompact(stats.committedGiftValue)}
+            </span>
+            <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
+              {formatINR(stats.committedGiftValue)}
+            </span>
+          </div>
+          <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
+            Sum across numeric eligible gifts
+            {stats.itemGiftEligibleCount > 0 && (
+              <span className="text-amber-600 dark:text-amber-400">
+                {' '}
+                + {stats.itemGiftEligibleCount} item gift
+                {stats.itemGiftEligibleCount > 1 ? 's' : ''}
+              </span>
+            )}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Sale vs Standard Target
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+              <IndianRupee className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span
+              className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white"
+              title={formatINR(stats.totalSale)}
+            >
+              {formatINRCompact(stats.totalSale)}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              / {formatINRCompact(stats.totalStdTarget)} (
+              {formatPct(stats.saleAchievementPct)})
+            </span>
+          </div>
+          <div className="mt-3">
+            <ProgressBar pct={stats.saleAchievementPct} colorClass="bg-sky-500" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Total DMT-102 Sold
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+              <Package className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
+              {formatQty(stats.totalDmtSold)}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              / {formatQty(stats.totalDmtTarget)} ({formatPct(stats.dmtAchievementPct)})
+            </span>
+          </div>
+          <div className="mt-3">
+            <ProgressBar pct={stats.dmtAchievementPct} colorClass="bg-emerald-500" />
+          </div>
+        </div>
+      </div>
+
+      {/* 5 Tier Breakdown Cards (clickable drill-through to Parties table) */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {TIER_ORDER.map((tier) => {
+          const meta = TIER_META[tier];
+          const count = stats.tierCounts[tier];
+          const share = stats.totalParties > 0 ? (count / stats.totalParties) * 100 : 0;
+          return (
+            <button
+              key={tier}
+              type="button"
+              onClick={() => onSelectTierFilter(tier)}
+              className="group rounded-xl border border-slate-200/90 bg-white p-4 text-left transition hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`} />
+                  <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {meta.title}
+                  </span>
+                </div>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-300 transition group-hover:text-slate-600 dark:text-slate-600 dark:group-hover:text-slate-300" />
+              </div>
+              <div className="mt-2.5 flex items-baseline justify-between">
+                <span className="font-mono-num text-xl font-bold text-slate-900 dark:text-white">
+                  {formatQty(count)}
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {formatPct(share)}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Charts Row 1: Eligibility Funnel & Status Distribution Donut */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Eligibility Funnel
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Party progression across tiers (NONE → STANDARD → STD+DMT → ALT → ALT+DMT)
+              </p>
+            </div>
+            <Award className="h-4 w-4 text-slate-400" />
+          </div>
+
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={funnelData}
+                layout="vertical"
+                margin={{ top: 4, right: 28, left: 10, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#94a3b826" />
+                <XAxis type="number" hide />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={132}
+                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: '#94a3b814' }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const item = payload[0].payload as (typeof funnelData)[number];
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                        <div className="font-bold text-slate-900 dark:text-white">{item.name}</div>
+                        <div className="mt-1 text-slate-600 dark:text-slate-300">
+                          {formatQty(item.count)} parties ({formatPct(item.pct)})
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+                <Bar
+                  dataKey="count"
+                  radius={[0, 8, 8, 0]}
+                  barSize={26}
+                  onClick={(entry) => {
+                    if (entry?.tier) onSelectTierFilter(entry.tier as Tier);
+                  }}
+                  className="cursor-pointer"
+                >
+                  {funnelData.map((d) => (
+                    <Cell key={d.tier} fill={d.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Status Distribution
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Share of parties by highest achieved tier
+              </p>
+            </div>
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-2">
+            <div className="relative h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={donutData}
+                    dataKey="count"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={56}
+                    outerRadius={82}
+                    paddingAngle={2}
+                  >
+                    {donutData.map((d) => (
+                      <Cell key={d.tier} fill={d.color} stroke="none" />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const item = payload[0].payload as (typeof funnelData)[number];
+                      return (
+                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                          <div className="font-bold text-slate-900 dark:text-white">{item.name}</div>
+                          <div className="mt-1 text-slate-600 dark:text-slate-300">
+                            {formatQty(item.count)} ({formatPct(item.pct)})
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="font-mono-num text-xl font-bold text-slate-900 dark:text-white">
+                  {formatQty(stats.eligibleCount)}
+                </span>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Eligible
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 pr-2">
+              {funnelData.map((item) => (
+                <button
+                  key={item.tier}
+                  type="button"
+                  onClick={() => onSelectTierFilter(item.tier)}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs transition hover:bg-slate-50 dark:hover:bg-slate-800/70"
+                >
+                  <span className="flex items-center gap-2 truncate text-slate-700 dark:text-slate-300">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="truncate">{item.name}</span>
+                  </span>
+                  <span className="font-mono-num font-semibold text-slate-900 dark:text-white ml-2">
+                    {item.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Charts Row 2: Gift Value by State (Drill to City) & Closest to Next Unlock */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                {drillState && (
+                  <button
+                    type="button"
+                    onClick={() => setDrillState(null)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    All States
+                  </button>
+                )}
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {drillState
+                    ? `Gift Value by City — ${drillState}`
+                    : 'Gift Value by State (click bar to drill to city)'}
+                </h2>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Committed numeric gift payouts across eligible parties
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <MapPin className="h-3.5 w-3.5 text-slate-400" />
+              <select
+                value={drillState ?? ''}
+                onChange={(e) => setDrillState(e.target.value || null)}
+                aria-label="Filter state for city drilldown"
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="">All States</option>
+                {stateList.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {geoChartData.length === 0 ? (
+            <div className="flex h-64 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+              No eligible gift payouts recorded{drillState ? ` in ${drillState}` : ''} yet.
+            </div>
+          ) : (
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={geoChartData}
+                  margin={{ top: 8, right: 12, left: 6, bottom: 32 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#94a3b826" />
+                  <XAxis
+                    dataKey="name"
+                    angle={-25}
+                    textAnchor="end"
+                    interval={0}
+                    height={56}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v: number) => formatINRCompact(v)}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={64}
+                  />
+                  <Tooltip
+                    cursor={{ fill: '#94a3b814' }}
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const item = payload[0].payload as (typeof geoChartData)[number];
+                      return (
+                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                          <div className="font-bold text-slate-900 dark:text-white">{item.name}</div>
+                          <div className="mt-1 font-mono-num font-semibold text-sky-600 dark:text-sky-400">
+                            {formatINR(item.giftValue)}
+                          </div>
+                          <div className="text-slate-500 dark:text-slate-400">
+                            {item.eligibleCount} eligible part
+                            {item.eligibleCount === 1 ? 'y' : 'ies'}
+                            {item.itemCount > 0 ? ` (${item.itemCount} item gift)` : ''}
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar
+                    dataKey="giftValue"
+                    fill="#0ea5e9"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={40}
+                    className={!drillState ? 'cursor-pointer' : undefined}
+                    onClick={(entry) => {
+                      if (!drillState && entry?.name) {
+                        setDrillState(String(entry.name));
+                      }
+                    }}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Closest to Next Unlock */}
+        <div className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Closest to Next Unlock
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Parties nearest to crossing their next gift threshold
+              </p>
+            </div>
+            <Sparkles className="h-4 w-4 text-amber-500" />
+          </div>
+
+          {closestToUnlock.length === 0 ? (
+            <div className="flex h-64 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+              No parties currently approaching a next tier.
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              {closestToUnlock.map((party) => {
+                const nu = party.eligibility.nextUnlock;
+                const nextMeta = nu.nextTier ? TIER_META[nu.nextTier] : null;
+                return (
+                  <button
+                    key={party.id}
+                    type="button"
+                    onClick={() => onSelectParty(party)}
+                    className="w-full rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 text-left transition hover:border-sky-300 hover:bg-sky-50/40 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-sky-700 dark:hover:bg-slate-800/80"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                          {party.partyName}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {party.city}, {party.state}
+                        </div>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono-num text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+                        <TrendingUp className="h-3 w-3 text-emerald-500" />
+                        {formatPct(nu.progressToNextPct)}
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <ProgressBar
+                        pct={nu.progressToNextPct}
+                        colorClass={nextMeta?.barClass ?? 'bg-sky-500'}
+                      />
+                    </div>
+                    <p className="mt-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      {nu.text}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
