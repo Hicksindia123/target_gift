@@ -9,6 +9,13 @@ export interface DataFetchResponse {
   meta: DataSourceMeta;
 }
 
+export interface SheetPeriodMeta {
+  spreadsheetId: string;
+  spreadsheetName?: string;
+  periodLabel: string;
+  isLive: boolean;
+}
+
 export interface DataAdapter {
   source: DataSourceType;
   load: () => Promise<DataFetchResponse>;
@@ -17,6 +24,9 @@ export interface DataAdapter {
 function extractPayload(payload: unknown): {
   rows: Array<Record<string, unknown>>;
   dispatches: Record<string, DispatchRecord>;
+  spreadsheetId?: string;
+  spreadsheetName?: string;
+  periodLabel?: string;
   tabName?: string;
   fetchedAt?: string;
 } {
@@ -33,6 +43,10 @@ function extractPayload(payload: unknown): {
       return {
         rows: obj.rows as Array<Record<string, unknown>>,
         dispatches,
+        spreadsheetId: typeof obj.spreadsheetId === 'string' ? obj.spreadsheetId : undefined,
+        spreadsheetName:
+          typeof obj.spreadsheetName === 'string' ? obj.spreadsheetName : undefined,
+        periodLabel: typeof obj.periodLabel === 'string' ? obj.periodLabel : undefined,
         tabName: typeof obj.tabName === 'string' ? obj.tabName : undefined,
         fetchedAt:
           typeof obj.fetchedAt === 'string'
@@ -53,9 +67,64 @@ function extractPayload(payload: unknown): {
 }
 
 /**
+ * Fetches lightweight sheet metadata (`?meta=1&sheetId=...`) so the Login page
+ * and Header automatically display the period of whichever Google Sheet `SPREADSHEET_ID`
+ * is currently configured in `src/config.ts`.
+ */
+export async function fetchSheetPeriodMeta(
+  sourceOverride?: DataSourceType
+): Promise<SheetPeriodMeta> {
+  const activeSource = sourceOverride ?? config.DATA_SOURCE;
+  const configuredUrl = config.APPS_SCRIPT_URL.trim();
+  const hasRealSheetId =
+    Boolean(config.SPREADSHEET_ID) && !config.SPREADSHEET_ID.includes('REPLACE_WITH');
+
+  if (activeSource === 'appsScript' && configuredUrl && hasRealSheetId) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const url = new URL(configuredUrl);
+      url.searchParams.set('sheetId', config.SPREADSHEET_ID);
+      url.searchParams.set('meta', '1');
+      if (config.TAB_NAME) url.searchParams.set('tab', config.TAB_NAME);
+
+      const res = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (res.ok) {
+        const json = (await res.json()) as {
+          spreadsheetId?: string;
+          spreadsheetName?: string;
+          periodLabel?: string;
+          error?: string;
+        };
+        if (!json.error && (json.periodLabel || json.spreadsheetName)) {
+          return {
+            spreadsheetId: json.spreadsheetId || config.SPREADSHEET_ID,
+            spreadsheetName: json.spreadsheetName,
+            periodLabel: json.periodLabel || json.spreadsheetName || config.PERIOD_LABEL,
+            isLive: true,
+          };
+        }
+      }
+    } catch {
+      // Fall back gracefully to config.PERIOD_LABEL if offline or not yet authorized
+    }
+  }
+
+  return {
+    spreadsheetId: config.SPREADSHEET_ID,
+    periodLabel: config.PERIOD_LABEL,
+    isLive: false,
+  };
+}
+
+/**
  * Adapter A: Fetches live JSON from the deployed Google Apps Script Web App URL.
- * Automatically falls back to /public/data/sample.json when APPS_SCRIPT_URL is empty
- * so local development works with zero setup.
+ * Automatically falls back to /public/data/sample.json when APPS_SCRIPT_URL or SPREADSHEET_ID is not set.
  */
 export const appsScriptAdapter: DataAdapter = {
   source: 'appsScript',
@@ -90,7 +159,15 @@ export const appsScriptAdapter: DataAdapter = {
     }
 
     const json: unknown = await res.json();
-    const { rows, dispatches, tabName, fetchedAt } = extractPayload(json);
+    const {
+      rows,
+      dispatches,
+      spreadsheetId,
+      spreadsheetName,
+      periodLabel,
+      tabName,
+      fetchedAt,
+    } = extractPayload(json);
     const { parties, skippedRows } = mapRawRowsToParties(rows, config.COLUMN_MAP);
 
     return {
@@ -99,6 +176,9 @@ export const appsScriptAdapter: DataAdapter = {
       meta: {
         source: 'appsScript',
         isSampleFallback,
+        spreadsheetId: spreadsheetId ?? config.SPREADSHEET_ID,
+        spreadsheetName,
+        periodLabel: periodLabel || config.PERIOD_LABEL,
         tabName: tabName ?? config.TAB_NAME,
         fetchedAt: fetchedAt ?? new Date().toISOString(),
         rowCount: parties.length,
@@ -132,6 +212,8 @@ export const xlsxAdapter: DataAdapter = {
       meta: {
         source: 'xlsx',
         isSampleFallback: false,
+        spreadsheetId: config.SPREADSHEET_ID,
+        periodLabel: config.PERIOD_LABEL,
         tabName: xlsxBundle.tabName || config.TAB_NAME,
         fetchedAt: xlsxBundle.generatedAt || new Date().toISOString(),
         rowCount: parties.length,
@@ -148,8 +230,6 @@ export function getDataAdapter(sourceOverride?: DataSourceType): DataAdapter {
 
 /**
  * Sends a dispatch/delivery record to Apps Script doPost authenticated with the shared secret.
- * Updates both the "Dispatches" sheet and tracking columns (X..AC) on the "Data" sheet.
- * When APPS_SCRIPT_URL is empty (local sample dev), persists cleanly in browser state so the UI is testable.
  */
 export async function submitPhase2Dispatch(
   record: DispatchRecord
@@ -173,16 +253,13 @@ export async function submitPhase2Dispatch(
     };
   }
 
-  const sheetId = config.SPREADSHEET_ID;
-
   const response = await fetch(endpoint, {
     method: 'POST',
-    // text/plain avoids CORS preflight on Google Apps Script Web Apps
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       action: 'upsert',
       token: config.PHASE_2_SHARED_SECRET,
-      sheetId,
+      sheetId: config.SPREADSHEET_ID,
       tabName: config.TAB_NAME,
       ...record,
     }),
@@ -219,15 +296,13 @@ export async function deletePhase2Dispatch(
     return { ok: true, message: 'Removed from local session preview.' };
   }
 
-  const sheetId = config.SPREADSHEET_ID;
-
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       action: 'delete',
       token: config.PHASE_2_SHARED_SECRET,
-      sheetId,
+      sheetId: config.SPREADSHEET_ID,
       tabName: config.TAB_NAME,
       partyId,
       rowNumber,

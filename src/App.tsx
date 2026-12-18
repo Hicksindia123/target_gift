@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
-import { config } from './config';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { Header, type ActiveTab } from './components/Header';
 import { LoginGate } from './components/LoginGate';
@@ -10,8 +9,8 @@ import { PartyDetailModal } from './components/PartyDetailModal';
 import { PartyTable } from './components/PartyTable';
 import { SettingsView } from './components/SettingsView';
 import { DashboardSkeleton, EmptyState, ErrorState } from './components/StateViews';
-import { ThemeProvider } from './context/ThemeContext';
-import { getDataAdapter } from './data/adapters';
+import { config } from './config';
+import { fetchSheetPeriodMeta, getDataAdapter } from './data/adapters';
 import { evaluateParties } from './data/rowMapper';
 import type {
   DataSourceType,
@@ -43,12 +42,21 @@ function DashboardShell() {
     Record<string, DispatchRecord | null>
   >({});
 
+  const { data: periodMeta } = useQuery({
+    queryKey: ['sheetPeriodMeta', config.SPREADSHEET_ID, sourcePreview],
+    queryFn: () => fetchSheetPeriodMeta(sourcePreview),
+    staleTime: 5 * 60 * 1000,
+  });
+
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
-    queryKey: ['partyData', sourcePreview],
+    queryKey: ['partyData', config.SPREADSHEET_ID, sourcePreview],
     queryFn: () => getDataAdapter(sourcePreview).load(),
     enabled: Boolean(user),
     staleTime: 5 * 60 * 1000,
   });
+
+  const activePeriodLabel =
+    data?.meta.periodLabel || periodMeta?.periodLabel || config.PERIOD_LABEL;
 
   const dispatchMap = useMemo<Record<string, DispatchRecord>>(() => {
     const merged: Record<string, DispatchRecord> = { ...(data?.dispatches ?? {}) };
@@ -90,39 +98,41 @@ function DashboardShell() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen bg-[#F4F7FB] text-[#0B1F3A]">
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}
         meta={data?.meta}
+        periodLabel={activePeriodLabel}
         isFetching={isFetching}
         onRefresh={() => refetch()}
       />
 
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 space-y-5">
         {/* Print Header */}
-        <div className="hidden print-only mb-4 border-b border-slate-300 pb-2">
-          <h1 className="text-lg font-bold">
-            Party Gift Eligibility Report — {config.PERIOD_LABEL}
+        <div className="hidden print-only mb-4 border-b border-[#B4CBE8] pb-2">
+          <h1 className="text-lg font-extrabold text-[#0B1F3A]">
+            Party Gift Eligibility Report — {activePeriodLabel}
           </h1>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-[#4A6385]">
             Generated: {new Date().toLocaleString('en-IN')} • {evaluatedParties.length} parties
           </p>
         </div>
 
         {/* Sample Fallback Notice */}
         {data?.meta.isSampleFallback && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200/90 bg-sky-50/80 px-4 py-2.5 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B4CBE8] bg-white px-4 py-2.5 text-xs text-[#0B1F3A]">
             <div className="flex items-center gap-2">
-              <Info className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <Info className="h-4 w-4 shrink-0 text-[#1D4680]" />
               <span>
-                Running on bundled <code className="font-mono-num font-semibold">/data/sample.json</code>{' '}
-                for zero-setup local dev. Set your Google Sheet <code className="font-mono-num font-semibold">SPREADSHEET_ID</code>{' '}
-                in <code className="font-mono-num font-semibold">src/config.ts</code> to connect your live Google Sheet.
+                Running on bundled{' '}
+                <code className="font-mono-num font-bold">/data/sample.json</code>. Set your Google
+                Sheet <code className="font-mono-num font-bold">SPREADSHEET_ID</code> in{' '}
+                <code className="font-mono-num font-bold">src/config.ts</code> to connect live.
               </span>
             </div>
             {stackingPreview !== config.GIFT_STACKING && (
-              <span className="rounded bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800 dark:bg-violet-900/60 dark:text-violet-200">
+              <span className="rounded bg-[#0B1F3A] px-2 py-0.5 text-[11px] font-bold text-white">
                 Previewing stacking: {stackingPreview}
               </span>
             )}
@@ -145,6 +155,8 @@ function DashboardShell() {
             {activeTab === 'overview' && (
               <OverviewDashboard
                 parties={evaluatedParties}
+                dispatchMap={dispatchMap}
+                periodLabel={activePeriodLabel}
                 onSelectTierFilter={handleSelectTierFromOverview}
                 onSelectParty={(p) => setSelectedPartyId(p.id)}
               />
@@ -153,6 +165,7 @@ function DashboardShell() {
             {activeTab === 'parties' && (
               <PartyTable
                 parties={evaluatedParties}
+                periodLabel={activePeriodLabel}
                 tierFilter={tierFilter}
                 onTierFilterChange={setTierFilter}
                 onSelectParty={(p) => setSelectedPartyId(p.id)}
@@ -164,6 +177,7 @@ function DashboardShell() {
 
             {activeTab === 'settings' && (
               <SettingsView
+                periodLabel={activePeriodLabel}
                 stackingPreview={stackingPreview}
                 onStackingPreviewChange={setStackingPreview}
                 sourcePreview={sourcePreview}
@@ -188,11 +202,9 @@ function DashboardShell() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <AuthProvider>
-          <DashboardShell />
-        </AuthProvider>
-      </ThemeProvider>
+      <AuthProvider>
+        <DashboardShell />
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

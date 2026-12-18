@@ -101,6 +101,9 @@ export interface PartyRecord extends PartyInputRow {
 export interface DataSourceMeta {
   source: DataSourceType;
   isSampleFallback: boolean;
+  spreadsheetId?: string;
+  spreadsheetName?: string;
+  periodLabel?: string;
   tabName: string;
   fetchedAt: string;
   rowCount: number;

@@ -193,9 +193,27 @@ function setupDispatchTracking() {
   }
 }
 
+function extractPeriodLabel_(sheetTitle) {
+  if (!sheetTitle) return '';
+  var cleaned = String(sheetTitle).trim();
+  // Match month ranges like "OCT-DEC 2026" or "Jan - Mar 2027"
+  var rangeMatch = cleaned.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*[-–—to]+\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*,?\s*(\d{4})\b/i
+  );
+  if (rangeMatch) {
+    var cap = function (s) {
+      var short = s.slice(0, 3).toLowerCase();
+      return short.charAt(0).toUpperCase() + short.slice(1);
+    };
+    return cap(rangeMatch[1]) + '–' + cap(rangeMatch[2]) + ' ' + rangeMatch[3];
+  }
+  return cleaned.replace(/^target\s+/i, '').trim() || cleaned;
+}
+
 /**
  * GET endpoint — Reads the "Data" tab (or ?tab=...) from SPREADSHEET_ID (or ?sheetId=...)
  * and returns JSON rows plus saved dispatch/delivery statuses from "Dispatches".
+ * Pass ?meta=1 for a fast lightweight response containing only spreadsheetName & periodLabel.
  */
 function doGet(e) {
   try {
@@ -205,6 +223,19 @@ function doGet(e) {
     var ss = openTargetSpreadsheet_(params.sheetId);
     if (!ss) {
       return jsonResponse_({ error: 'Spreadsheet not found. Check SPREADSHEET_ID or ?sheetId=.' });
+    }
+
+    var spreadsheetName = ss.getName();
+    var periodLabel = extractPeriodLabel_(spreadsheetName);
+
+    if (params.meta === '1' || params.meta === 'true') {
+      return jsonResponse_({
+        spreadsheetId: ss.getId(),
+        spreadsheetName: spreadsheetName,
+        periodLabel: periodLabel,
+        tabName: tabName,
+        fetchedAt: new Date().toISOString()
+      });
     }
 
     var sheet = ss.getSheetByName(tabName);
@@ -235,6 +266,8 @@ function doGet(e) {
 
     return jsonResponse_({
       spreadsheetId: ss.getId(),
+      spreadsheetName: spreadsheetName,
+      periodLabel: periodLabel,
       tabName: tabName,
       fetchedAt: new Date().toISOString(),
       rowCount: rows.length,

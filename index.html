@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Party Gift Eligibility Dashboard</title>
+    <title>Party Gift Eligibility Portal</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,11 +13,8 @@
     <script>
       (function () {
         try {
-          var theme = localStorage.getItem('pged_theme');
-          if (theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-            document.documentElement.classList.add('dark');
-          }
-          // Restore path if redirected from GitHub Pages 404.html
+          document.documentElement.classList.remove('dark');
+          localStorage.removeItem('pged_theme');
           var redirect = sessionStorage.getItem('pged_spa_redirect');
           if (redirect) {
             sessionStorage.removeItem('pged_spa_redirect');
@@ -27,7 +24,7 @@
       })();
     </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+  <body class="bg-[#F4F7FB] text-[#0B1F3A] antialiased selection:bg-[#0B1F3A] selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

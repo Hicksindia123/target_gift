@@ -19,60 +19,64 @@ export const TIER_ORDER: Tier[] = [
   'ALT_DMT',
 ];
 
+/**
+ * Pure Navy Blue & White tier progression palette.
+ * Tier depth increases cleanly from soft ice-white/navy to solid midnight navy.
+ */
 export const TIER_META: Record<Tier, TierMeta> = {
   NONE: {
     tier: 'NONE',
     rank: 0,
     shortLabel: 'Not Eligible',
     title: 'Not yet eligible',
-    chartColor: '#64748b',
+    chartColor: '#94A8C4',
     badgeClasses:
-      'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-700',
-    dotClass: 'bg-slate-400',
-    barClass: 'bg-slate-400',
+      'bg-[#F4F7FB] text-[#4A6385] ring-1 ring-inset ring-[#D0DDF0]',
+    dotClass: 'bg-[#94A8C4]',
+    barClass: 'bg-[#94A8C4]',
   },
   STANDARD: {
     tier: 'STANDARD',
     rank: 1,
     shortLabel: 'Standard',
     title: 'Standard',
-    chartColor: '#0ea5e9',
+    chartColor: '#4A7BC0',
     badgeClasses:
-      'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800',
-    dotClass: 'bg-sky-500',
-    barClass: 'bg-sky-500',
+      'bg-[#EDF3FC] text-[#1D4680] ring-1 ring-inset ring-[#B4CBE8]',
+    dotClass: 'bg-[#4A7BC0]',
+    barClass: 'bg-[#4A7BC0]',
   },
   STANDARD_DMT: {
     tier: 'STANDARD_DMT',
     rank: 2,
     shortLabel: 'Std + DMT',
     title: 'Standard + DMT-102',
-    chartColor: '#10b981',
+    chartColor: '#24579B',
     badgeClasses:
-      'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800',
-    dotClass: 'bg-emerald-500',
-    barClass: 'bg-emerald-500',
+      'bg-[#DCE7F7] text-[#0F2C56] ring-1 ring-inset ring-[#89ACDA]',
+    dotClass: 'bg-[#24579B]',
+    barClass: 'bg-[#24579B]',
   },
   ALT: {
     tier: 'ALT',
     rank: 3,
     shortLabel: 'Alternate',
     title: 'Alternate',
-    chartColor: '#f59e0b',
+    chartColor: '#133566',
     badgeClasses:
-      'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800',
-    dotClass: 'bg-amber-500',
-    barClass: 'bg-amber-500',
+      'bg-[#133566] text-white ring-1 ring-inset ring-[#133566]',
+    dotClass: 'bg-[#133566]',
+    barClass: 'bg-[#133566]',
   },
   ALT_DMT: {
     tier: 'ALT_DMT',
     rank: 4,
     shortLabel: 'Alt + DMT',
     title: 'Alternate + DMT-102',
-    chartColor: '#8b5cf6',
+    chartColor: '#0B1F3A',
     badgeClasses:
-      'bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:ring-violet-800',
-    dotClass: 'bg-violet-500',
-    barClass: 'bg-violet-500',
+      'bg-[#0B1F3A] text-white ring-1 ring-inset ring-[#0B1F3A]',
+    dotClass: 'bg-[#0B1F3A]',
+    barClass: 'bg-[#0B1F3A]',
   },
 };

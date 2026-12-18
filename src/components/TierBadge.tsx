@@ -28,13 +28,13 @@ interface ProgressBarProps {
 
 export function ProgressBar({
   pct,
-  colorClass = 'bg-sky-500',
+  colorClass = 'bg-[#1D4680]',
   heightClass = 'h-1.5',
 }: ProgressBarProps) {
   const clamped = pct === null ? 0 : Math.min(100, Math.max(0, pct));
   return (
     <div
-      className={`w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800 ${heightClass}`}
+      className={`w-full overflow-hidden rounded-full bg-[#E6EEF8] ${heightClass}`}
       role="progressbar"
       aria-valuenow={Math.round(clamped)}
       aria-valuemin={0}
